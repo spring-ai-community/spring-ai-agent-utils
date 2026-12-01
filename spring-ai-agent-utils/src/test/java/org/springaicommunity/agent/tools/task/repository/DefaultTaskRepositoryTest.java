@@ -26,6 +26,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -333,6 +335,44 @@ class DefaultTaskRepositoryTest {
 
 	}
 
+
+	@ParameterizedTest
+	@ValueSource(booleans = { true, false })
+	void cancellingRunningTaskHonorsInterruptFlag(boolean interruptWorker) throws Exception {
+		var bounded = new DefaultTaskRepository(1);
+		var started = new CountDownLatch(1);
+		var release = new CountDownLatch(1);
+		var interrupted = new CountDownLatch(1);
+
+		try {
+			var running = bounded.putTask("running", () -> {
+				started.countDown();
+				try {
+					release.await();
+				}
+				catch (InterruptedException ex) {
+					interrupted.countDown();
+					Thread.currentThread().interrupt();
+				}
+				return "finished";
+			});
+			assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+			var queued = bounded.putTask("queued", () -> "next");
+
+			assertThat(running.cancel(interruptWorker)).isTrue();
+			assertThat(running.isCancelled()).isTrue();
+			if (!interruptWorker) {
+				release.countDown();
+			}
+			assertThat(queued.getFuture().get(5, TimeUnit.SECONDS)).isEqualTo("next");
+			assertThat(interrupted.getCount() == 0).isEqualTo(interruptWorker);
+			assertThat(running.getResult()).isNull();
+		}
+		finally {
+			release.countDown();
+			bounded.shutdown();
+		}
+	}
 
 	@Test
 	@DisplayName("Should run at most the configured number of tasks at once")

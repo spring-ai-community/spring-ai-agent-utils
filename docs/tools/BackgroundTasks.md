@@ -122,6 +122,7 @@ The default repository keeps tasks in memory and runs them on its own thread poo
 - Idle threads end after a minute, so an idle repository holds no threads.
 - `new DefaultTaskRepository(executorService)` runs tasks on your executor instead, and leaves its lifecycle to you.
 - Finished tasks stay in the repository until removed. Call `clearCompletedTasks()` from time to time in a long-running application, and `shutdown()` when you are done with a repository that owns its pool.
+- Use `BackgroundTask.cancel(true)` to request interruption of a running worker. The worker must respond to interruption before it can release its slot. `cancel(false)` cancels the result without interrupting a running worker.
 
 !!! note "Things to watch"
     - **Queued tasks wait.** When the pool is full, a new task waits for a free thread. A background task that waits for another background task's result can then wait forever.

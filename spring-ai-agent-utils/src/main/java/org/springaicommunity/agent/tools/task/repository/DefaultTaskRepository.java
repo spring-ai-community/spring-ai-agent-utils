@@ -16,9 +16,13 @@
 package org.springaicommunity.agent.tools.task.repository;
 
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -107,8 +111,31 @@ public class DefaultTaskRepository implements TaskRepository {
 
 	@Override
 	public BackgroundTask putTask(String taskId, Supplier<String> taskExecution) {
-		var future = CompletableFuture.supplyAsync(taskExecution, this.executor);
-		BackgroundTask backgroundTask = new BackgroundTask(taskId, future);
+		Objects.requireNonNull(taskExecution, "taskExecution must not be null");
+		var future = new CompletableFuture<String>();
+		var execution = new FutureTask<String>(() -> future.isDone() ? null : taskExecution.get()) {
+			@Override
+			protected void done() {
+				if (isCancelled()) {
+					future.cancel(false);
+					return;
+				}
+				try {
+					future.complete(get());
+				}
+				catch (ExecutionException ex) {
+					Throwable cause = ex.getCause();
+					future.completeExceptionally(
+							cause instanceof CompletionException ? cause : new CompletionException(cause));
+				}
+				catch (InterruptedException ex) {
+					Thread.currentThread().interrupt();
+					future.completeExceptionally(ex);
+				}
+			}
+		};
+		this.executor.execute(execution);
+		BackgroundTask backgroundTask = new BackgroundTask(taskId, future, execution);
 		this.backgroundTasks.put(taskId, backgroundTask);
 		return backgroundTask;
 	}
