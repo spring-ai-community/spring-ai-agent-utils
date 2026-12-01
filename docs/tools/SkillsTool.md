@@ -584,8 +584,19 @@ ChatClient chatClient = chatClientBuilder
     .build();
 ```
 
-**Without FileSystemTools:** Skills can't read `reference.md`, `examples.md`
-**Without ShellTools:** Skills can't execute scripts in `scripts/` directory
+#### Reading a skill reference file
+
+The `Skill` callback returns the instructions from `SKILL.md` and the base directory for a filesystem skill. It does not read linked files automatically. When the instructions point to `references/format.md`, the model can join that path to the returned skill directory and call [`Read`](FileSystemTools.md#1-read-read-file-contents).
+
+For example, if the response says `Base directory for this skill: /project/.claude/skills/my-skill`, the `Read` arguments are:
+
+```json
+{"filePath": "/project/.claude/skills/my-skill/references/format.md"}
+```
+
+Register `FileSystemTools` with access to that directory. A bare `references/format.md` is resolved against the file tool's working directory, which may differ from the skill directory. For a skill loaded from a JAR, the base path is a resource path inside the archive. Extract the supporting files into a directory accessible to `Read`, or provide a tool that reads the classpath resources.
+
+Similarly, register `ShellTools` to let the model execute supporting scripts from the skill directory.
 
 ## How Skills Are Invoked
 
