@@ -1,6 +1,7 @@
 package org.springaicommunity.agent.tools.task.repository;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -10,7 +11,7 @@ import java.util.concurrent.TimeoutException;
  * leveraging Java's modern concurrency utilities.
  *
  * <p>
- * Tasks are automatically started upon construction using the provided ExecutorService.
+ * The task repository is responsible for submitting the work.
  * Callers can check completion status, wait for completion, cancel tasks, and retrieve
  * results or errors through the public API.
  * </p>
@@ -23,14 +24,21 @@ public class BackgroundTask {
 
 	private final CompletableFuture<String> future;
 
+	private final Future<?> execution;
+
 	/**
 	 * Internal constructor for creating a BackgroundTask with an existing future.
 	 * @param taskId the task identifier
 	 * @param future the completable future to wrap
 	 */
 	public BackgroundTask(String taskId, CompletableFuture<String> future) {
+		this(taskId, future, null);
+	}
+
+	BackgroundTask(String taskId, CompletableFuture<String> future, Future<?> execution) {
 		this.taskId = taskId;
 		this.future = future;
+		this.execution = execution;
 	}
 
 	/**
@@ -143,12 +151,17 @@ public class BackgroundTask {
 	}
 
 	/**
-	 * Cancel the task if it hasn't completed yet.
+	 * Cancel the task if it hasn't completed yet. With the default repository,
+	 * cancellation is forwarded to the worker. A task wrapping only a
+	 * {@link CompletableFuture} follows that future's cancellation semantics.
 	 * @param mayInterruptIfRunning true if the thread executing the task should be
 	 * interrupted
 	 * @return true if the task was cancelled, false if it was already completed
 	 */
 	public boolean cancel(boolean mayInterruptIfRunning) {
+		if (this.execution != null && !this.future.isDone()) {
+			return this.execution.cancel(mayInterruptIfRunning);
+		}
 		return this.future.cancel(mayInterruptIfRunning);
 	}
 
