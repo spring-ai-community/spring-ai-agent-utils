@@ -53,24 +53,24 @@ public class CommandLineQuestionHandler implements QuestionHandler {
 			}
 
 			String response = scanner.nextLine().trim();
-			answers.put(q.question(), parseResponse(response, options));
+			answers.put(q.question(), parseResponse(response, options, q.multiSelect()));
 		}
 
 		return answers;
 	}
 
-	private static String parseResponse(String response, List<Option> options) {
+	private static String parseResponse(String response, List<Option> options, boolean multiSelect) {
 		try {
-			// Try parsing as option number(s)
-			String[] parts = response.split(",");
+			String[] parts = multiSelect ? response.split(",", -1) : new String[] { response };
 			List<String> labels = new ArrayList<>();
 			for (String part : parts) {
-				int index = Integer.parseInt(part.trim()) - 1;
-				if (index >= 0 && index < options.size()) {
-					labels.add(options.get(index).label());
+				int number = Integer.parseInt(part.trim());
+				if (number < 1 || number > options.size()) {
+					return response;
 				}
+				labels.add(options.get(number - 1).label());
 			}
-			return labels.isEmpty() ? response : String.join(", ", labels);
+			return String.join(", ", labels);
 		}
 		catch (NumberFormatException e) {
 			// Not a number, use as free text
