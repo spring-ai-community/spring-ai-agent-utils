@@ -192,6 +192,10 @@ public class AutoMemoryTools {
 				return "Error: Path is a directory, not a file: " + path;
 			}
 
+			if (oldStr == null || oldStr.isEmpty()) {
+				return "Error: old_str must not be empty";
+			}
+
 			String content = Files.readString(target, StandardCharsets.UTF_8);
 			int occurrences = countOccurrences(content, oldStr);
 
