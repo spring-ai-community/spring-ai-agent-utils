@@ -20,6 +20,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /**
  * Tests for {@link AutoMemoryTools}.
@@ -182,6 +184,27 @@ class AutoMemoryToolsTest {
 		@DisplayName("Returns error for non-existent file")
 		void errorOnMissing() {
 			assertThat(tools.memoryStrReplace("ghost.md", "a", "b")).startsWith("Error:");
+		}
+
+		@Test
+		@DisplayName("Returns error when oldStr is empty without modifying file")
+		void errorWhenOldStrIsEmpty() throws IOException {
+			Path file = tempDir.resolve("f.md");
+			Files.writeString(file, "hello world");
+			String result = assertTimeoutPreemptively(Duration.ofSeconds(2),
+					() -> tools.memoryStrReplace("f.md", "", "x"));
+			assertThat(result).isEqualTo("Error: old_str must not be empty");
+			assertThat(Files.readString(file)).isEqualTo("hello world");
+		}
+
+		@Test
+		@DisplayName("Returns error when oldStr is null without modifying file")
+		void errorWhenOldStrIsNull() throws IOException {
+			Path file = tempDir.resolve("f.md");
+			Files.writeString(file, "hello world");
+			String result = tools.memoryStrReplace("f.md", null, "x");
+			assertThat(result).isEqualTo("Error: old_str must not be empty");
+			assertThat(Files.readString(file)).isEqualTo("hello world");
 		}
 
 	}
