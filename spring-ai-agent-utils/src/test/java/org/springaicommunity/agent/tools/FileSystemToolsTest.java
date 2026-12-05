@@ -326,6 +326,21 @@ class FileSystemToolsTest {
 		}
 
 		@Test
+		@DisplayName("Should treat a null new_string as deletion for every replace_all mode")
+		void shouldTreatNullNewStringAsDeletion() throws IOException {
+			Path file = tempDir.resolve("edit.txt");
+
+			for (Boolean replaceAll : new Boolean[] { null, false, true }) {
+				Files.writeString(file, "keep remove keep", StandardCharsets.UTF_8);
+
+				String result = tools.edit(file.toString(), " remove", null, replaceAll);
+
+				assertThat(result).startsWith("The file " + file + " has been updated.");
+				assertThat(file).hasContent("keep keep");
+			}
+		}
+
+		@Test
 		@DisplayName("Should allow whitespace as old_string")
 		void shouldReplaceWhitespaceOldString() throws IOException {
 			Path file = tempDir.resolve("edit.txt");
