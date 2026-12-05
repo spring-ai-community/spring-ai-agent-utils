@@ -346,6 +346,10 @@ public class FileSystemTools {
 				return "Error: old_string must not be empty";
 			}
 
+			// A missing new_string deletes the matched text, as in write() and
+			// AutoMemoryTools.memoryStrReplace, instead of writing "null" into the file
+			new_string = new_string != null ? new_string : "";
+
 			// Validate that old_string and new_string are different
 			if (old_string.equals(new_string)) {
 				return "Error: old_string and new_string must be different";
