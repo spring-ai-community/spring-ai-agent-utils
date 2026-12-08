@@ -183,6 +183,25 @@ class GlobToolTest {
 		}
 
 		@Test
+		@DisplayName("Should search a directory that is itself inside an ignored-name directory")
+		void shouldSearchDirectoryUnderIgnoredAncestor() throws IOException {
+			// Given - a project that lives under a directory named "build"
+			Path project = tempDir.resolve("build").resolve("myapp");
+			Files.createDirectories(project.resolve("node_modules"));
+			Path file1 = project.resolve("App.java");
+			Path file2 = project.resolve("node_modules").resolve("lib.java");
+			Files.writeString(file1, "content", StandardCharsets.UTF_8);
+			Files.writeString(file2, "content", StandardCharsets.UTF_8);
+
+			// When
+			String result = globTool.glob("**/*.java", project.toString());
+
+			// Then - the ancestor does not hide the project, ignored dirs below it still are
+			assertThat(result).contains(file1.toString());
+			assertThat(result).doesNotContain("node_modules");
+		}
+
+		@Test
 		@DisplayName("Should use current directory when path is null")
 		void shouldUseCurrentDirectoryWhenPathIsNull() {
 			// When

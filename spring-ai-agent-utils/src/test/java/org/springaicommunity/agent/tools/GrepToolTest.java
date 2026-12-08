@@ -571,6 +571,26 @@ class GrepToolTest {
 		}
 
 		@Test
+		@DisplayName("Should search a directory that is itself inside an ignored-name directory")
+		void shouldSearchDirectoryUnderIgnoredAncestor() throws IOException {
+			// Given - a project that lives under a directory named "target"
+			Path project = tempDir.resolve("target").resolve("myapp");
+			Files.createDirectories(project.resolve(".git"));
+			Path file1 = project.resolve("test.txt");
+			Path file2 = project.resolve(".git").resolve("config");
+			Files.writeString(file1, "match", StandardCharsets.UTF_8);
+			Files.writeString(file2, "match", StandardCharsets.UTF_8);
+
+			// When
+			String result = grepTool.grep("match", project.toString(), null, null, null, null, null, null, null, null,
+					null, null, null);
+
+			// Then - the ancestor does not hide the project, ignored dirs below it still are
+			assertThat(result).contains(file1.toString());
+			assertThat(result).doesNotContain(".git");
+		}
+
+		@Test
 		@DisplayName("Should use current directory when path is null")
 		void shouldUseCurrentDirectoryWhenPathIsNull() {
 			// When
