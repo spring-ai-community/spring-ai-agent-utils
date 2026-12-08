@@ -136,7 +136,7 @@ public class GlobTool {
 			try (Stream<Path> paths = this.allowedDirectories.isRestricted() ? Files.walk(searchPath, this.maxDepth)
 					: Files.walk(searchPath, this.maxDepth, FileVisitOption.FOLLOW_LINKS)) {
 				paths.filter(Files::isRegularFile)
-					.filter(p -> !this.isIgnoredPath(p))
+					.filter(p -> !this.isIgnoredPath(searchPath, p))
 					.filter(p -> this.matchesPattern(p, searchPath, matcher))
 					.limit(this.maxResults)
 					.forEach(file -> {
@@ -204,12 +204,13 @@ public class GlobTool {
 	/**
 	 * Check if a file should be ignored (common ignore patterns)
 	 */
-	private boolean isIgnoredPath(Path path) {
+	private boolean isIgnoredPath(Path searchPath, Path path) {
 		// Compare path components, as ListDirectoryTool.isIgnored() already does. Matching
 		// a substring of the rendered path ("/node_modules/") only works with Unix
 		// separators: on Windows the walk returns C:\project\node_modules\..., so nothing
-		// was ever ignored there.
-		for (Path part : path) {
+		// was ever ignored there. Only the components below the search root count, so a
+		// project that itself lives under e.g. /home/me/build/ is still searched.
+		for (Path part : searchPath.relativize(path)) {
 			if (IGNORED_DIRECTORIES.contains(part.toString())) {
 				return true;
 			}

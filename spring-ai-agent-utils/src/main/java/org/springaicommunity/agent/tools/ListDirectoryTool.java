@@ -99,7 +99,7 @@ public class ListDirectoryTool {
 		List<Entry> entries = new ArrayList<>();
 		try (Stream<Path> stream = Files.walk(targetDir, maxDepth)) {
 			stream.filter(p -> !p.equals(targetDir))
-				.filter(p -> !isIgnored(p))
+				.filter(p -> !isIgnored(targetDir, p))
 				.limit(maxResults)
 				.forEach(p -> entries.add(new Entry(p, Files.isDirectory(p))));
 		}
@@ -128,8 +128,10 @@ public class ListDirectoryTool {
 		return sb.toString().stripTrailing();
 	}
 
-	private boolean isIgnored(Path path) {
-		for (Path part : path) {
+	private boolean isIgnored(Path root, Path path) {
+		// Only the components below the listed directory: a project that itself lives
+		// under e.g. /home/me/build/ must still be listed.
+		for (Path part : root.relativize(path)) {
 			if (IGNORED_DIRS.contains(part.toString())) {
 				return true;
 			}
