@@ -507,8 +507,9 @@ class MarkdownParserTest {
 			MarkdownParser parser = new MarkdownParser(markdown);
 			Map<String, Object> frontMatter = parser.getFrontMatter();
 
-			// Mismatched quotes should not be removed
-			assertThat(frontMatter).containsEntry("title", "\"My Title'").containsEntry("author", "'John Doe\"");
+			// Valid YAML: the double-quoted title runs to the next double quote, across
+			// the line
+			assertThat(frontMatter).hasSize(1).containsEntry("title", "My Title' author: 'John Doe");
 		}
 
 		@Test
@@ -530,6 +531,113 @@ class MarkdownParserTest {
 			// Empty keys should be skipped (colonIndex > 0 check)
 			// Empty values should be stored as empty strings
 			assertThat(frontMatter).containsEntry("key without value", "");
+		}
+
+	}
+
+	@Nested
+	@DisplayName("YAML Front Matter Tests")
+	class YamlFrontMatterTests {
+
+		@Test
+		@DisplayName("Should fold a block scalar description")
+		void shouldFoldBlockScalar() {
+			String markdown = """
+					---
+					name: deal-desk
+					description: >
+					  Use this skill when reps hold too much pricing authority,
+					  or approval bottlenecks stall deals. Rule: keep it short.
+					---
+					# Deal desk
+					""";
+
+			Map<String, Object> frontMatter = new MarkdownParser(markdown).getFrontMatter();
+
+			assertThat(frontMatter).hasSize(2)
+				.containsEntry("name", "deal-desk")
+				.containsEntry("description", "Use this skill when reps hold too much pricing authority, "
+						+ "or approval bottlenecks stall deals. Rule: keep it short.\n");
+		}
+
+		@Test
+		@DisplayName("Should keep line breaks of a literal block scalar, with strip chomping")
+		void shouldKeepLiteralBlockScalar() {
+			String markdown = """
+					---
+					name: steps
+					description: |-
+					  First line
+					  Second line
+					---
+					Content
+					""";
+
+			Map<String, Object> frontMatter = new MarkdownParser(markdown).getFrontMatter();
+
+			assertThat(frontMatter).containsEntry("description", "First line\nSecond line");
+		}
+
+		@Test
+		@DisplayName("Should join a plain value that wraps onto indented lines")
+		void shouldJoinWrappedPlainValue() {
+			String markdown = """
+					---
+					name: pdf-processor
+					description: Extract text and tables from PDF files, fill forms, merge documents.
+					  Use when working with PDF files or when the user mentions PDFs, forms,
+					  or document extraction.
+					---
+					Content
+					""";
+
+			Map<String, Object> frontMatter = new MarkdownParser(markdown).getFrontMatter();
+
+			assertThat(frontMatter).hasSize(2)
+				.containsEntry("description", "Extract text and tables from PDF files, fill forms, merge documents. "
+						+ "Use when working with PDF files or when the user mentions PDFs, forms, or document extraction.");
+		}
+
+		@Test
+		@DisplayName("Should keep a nested map under its key, not as top-level keys")
+		void shouldKeepNestedMapUnderItsKey() {
+			String markdown = """
+					---
+					name: tracker
+					description: Tracks goals
+					metadata:
+					  author: someone
+					  tags: [ops, goals]
+					---
+					Content
+					""";
+
+			Map<String, Object> frontMatter = new MarkdownParser(markdown).getFrontMatter();
+
+			assertThat(frontMatter).hasSize(3)
+				.containsEntry("metadata", "{author=someone, tags=[ops, goals]}")
+				.doesNotContainKeys("author", "tags");
+		}
+
+		@Test
+		@DisplayName("Should return numbers, booleans, dates and empty values as written")
+		void shouldReturnScalarsAsWritten() {
+			String markdown = """
+					---
+					version: 1.10
+					draft: true
+					date: 2024-01-15
+					empty:
+					---
+					Content
+					""";
+
+			Map<String, Object> frontMatter = new MarkdownParser(markdown).getFrontMatter();
+
+			assertThat(frontMatter).containsEntry("version", "1.10")
+				.containsEntry("draft", "true")
+				.containsEntry("date", "2024-01-15")
+				.containsEntry("empty", "");
 		}
 
 	}
