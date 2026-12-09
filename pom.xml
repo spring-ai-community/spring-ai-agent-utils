@@ -58,6 +58,7 @@
         <spring-ai.version>2.1.0</spring-ai.version>
         <spring-framework.version>7.1.0</spring-framework.version>
         <flexmark.version>0.64.8</flexmark.version>
+        <snakeyaml.version>2.5</snakeyaml.version>
     
 
         <!-- plugin versions -->
@@ -90,6 +91,15 @@
         <module>examples</module>
     </modules>
 
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.yaml</groupId>
+                <artifactId>snakeyaml</artifactId>
+                <version>${snakeyaml.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <build>
         <plugins>

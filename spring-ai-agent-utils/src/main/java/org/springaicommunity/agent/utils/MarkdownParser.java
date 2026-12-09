@@ -20,6 +20,14 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.yaml.snakeyaml.DumperOptions;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
+import org.yaml.snakeyaml.error.YAMLException;
+import org.yaml.snakeyaml.representer.Representer;
+import org.yaml.snakeyaml.resolver.Resolver;
+
 /**
  * Parser for Markdown documents with optional YAML front matter.
  * <p>
@@ -43,7 +51,10 @@ import java.util.regex.Pattern;
  * <p>
  * The parser supports:
  * <ul>
- * <li>Front matter with key-value pairs separated by colons</li>
+ * <li>Front matter as YAML, including block scalars ({@code >}, {@code |}), values that
+ * span several lines, and nested maps and lists; every value is returned as a string</li>
+ * <li>Front matter that is not valid YAML, read line by line as key-value pairs separated
+ * by colons</li>
  * <li>Values with or without quotes (both single and double quotes are supported)</li>
  * <li>Documents without front matter (entire content is treated as body)</li>
  * <li>Empty or null markdown input</li>
@@ -91,7 +102,7 @@ public class MarkdownParser {
 			// Find the closing delimiter
 			if (delimiterMatcher.find()) {
 				// Extract front-matter section
-				String frontMatterSection = markdown.substring(startIndex, delimiterMatcher.start()).trim();
+				String frontMatterSection = markdown.substring(startIndex, delimiterMatcher.start());
 				parseFrontMatter(frontMatterSection);
 
 				// Extract remaining content (skip the closing --- and any following
@@ -111,6 +122,35 @@ public class MarkdownParser {
 	}
 
 	private void parseFrontMatter(String frontMatterSection) {
+		Map<?, ?> yaml = loadYaml(frontMatterSection);
+		if (yaml != null) {
+			yaml.forEach((key, value) -> frontMatter.put(String.valueOf(key), String.valueOf(value)));
+			return;
+		}
+		parseLines(frontMatterSection);
+	}
+
+	/**
+	 * Loads the front matter as a YAML map, with every scalar kept as a string.
+	 * @return the map, or {@code null} when the front matter is not a valid YAML map
+	 */
+	private static Map<?, ?> loadYaml(String frontMatterSection) {
+		LoaderOptions loaderOptions = new LoaderOptions();
+		DumperOptions dumperOptions = new DumperOptions();
+		Yaml yaml = new Yaml(new SafeConstructor(loaderOptions), new Representer(dumperOptions), dumperOptions,
+				loaderOptions, new StringResolver());
+		try {
+			return (yaml.load(frontMatterSection) instanceof Map<?, ?> map) ? map : null;
+		}
+		catch (YAMLException ex) {
+			return null;
+		}
+	}
+
+	/**
+	 * Reads each {@code key: value} line; used for front matter that is not valid YAML.
+	 */
+	private void parseLines(String frontMatterSection) {
 		String[] lines = frontMatterSection.split("\n");
 
 		for (String line : lines) {
@@ -141,6 +181,18 @@ public class MarkdownParser {
 			}
 		}
 		return value;
+	}
+
+	/**
+	 * A resolver without implicit types, so that {@code 1.0}, {@code true} or a date stay
+	 * strings, as the line parser returns them.
+	 */
+	private static final class StringResolver extends Resolver {
+
+		@Override
+		protected void addImplicitResolvers() {
+		}
+
 	}
 
 	/**
