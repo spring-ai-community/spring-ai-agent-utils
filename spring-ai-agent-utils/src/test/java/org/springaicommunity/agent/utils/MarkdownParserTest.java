@@ -16,10 +16,15 @@
 package org.springaicommunity.agent.utils;
 
 import java.util.Map;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springaicommunity.agent.tools.SkillsTool;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -638,6 +643,72 @@ class MarkdownParserTest {
 				.containsEntry("draft", "true")
 				.containsEntry("date", "2024-01-15")
 				.containsEntry("empty", "");
+		}
+
+
+		// The cases below are adapted from #109.
+
+		@ParameterizedTest
+		@MethodSource("blockScalars")
+		@DisplayName("Should parse every block scalar form without turning its lines into keys")
+		void shouldParseBlockScalarForms(String indicator, String expected) {
+			MarkdownParser parser = new MarkdownParser("---\nname: sample\ndescription: " + indicator
+					+ "\n  Mandatory entry point: read first\n  before using the tool.\n\nlicense: MIT\n---\n# Body");
+
+			assertThat(parser.getFrontMatter()).hasSize(3)
+				.containsEntry("name", "sample")
+				.containsEntry("description", expected)
+				.containsEntry("license", "MIT");
+			assertThat(parser.getContent()).isEqualTo("# Body");
+		}
+
+		static Stream<Arguments> blockScalars() {
+			return Stream.of(Arguments.of(">", "Mandatory entry point: read first before using the tool.\n"),
+					Arguments.of(">-", "Mandatory entry point: read first before using the tool."),
+					Arguments.of(">+", "Mandatory entry point: read first before using the tool.\n\n"),
+					Arguments.of("|", "Mandatory entry point: read first\nbefore using the tool.\n"),
+					Arguments.of("|-", "Mandatory entry point: read first\nbefore using the tool."),
+					Arguments.of("|+", "Mandatory entry point: read first\nbefore using the tool.\n\n"));
+		}
+
+		@Test
+		@DisplayName("Should keep extra indentation in a literal block scalar and normalize CRLF")
+		void shouldKeepIndentationAndNormalizeCrLf() {
+			MarkdownParser parser = new MarkdownParser(
+					"---\r\ndescription: |-\r\n  First line.\r\n    nested: detail\r\n  Last line.\r\n---");
+
+			assertThat(parser.getFrontMatter()).hasSize(1)
+				.containsEntry("description", "First line.\n  nested: detail\nLast line.");
+		}
+
+		@Test
+		@DisplayName("Should not let an empty block scalar take the next field")
+		void shouldNotLetEmptyBlockScalarTakeNextField() {
+			MarkdownParser parser = new MarkdownParser("---\ndescription: >\nlicense: MIT\n---");
+
+			assertThat(parser.getFrontMatter()).hasSize(2)
+				.containsEntry("description", "")
+				.containsEntry("license", "MIT");
+		}
+
+		@Test
+		@DisplayName("Should keep quoted block indicators as plain strings")
+		void shouldKeepQuotedIndicatorsAsStrings() {
+			MarkdownParser parser = new MarkdownParser("---\nfolded: \">\"\nliteral: '|-'\n---");
+
+			assertThat(parser.getFrontMatter()).containsEntry("folded", ">").containsEntry("literal", "|-");
+		}
+
+		@Test
+		@DisplayName("Should advertise the whole description in the skill XML, with no stray elements")
+		void shouldAdvertiseWholeDescriptionInSkillXml() {
+			MarkdownParser parser = new MarkdownParser(
+					"---\nname: sample\ndescription: >-\n  Mandatory entry point: read first\n  before using the tool.\n---\n# Body");
+			SkillsTool.Skill skill = new SkillsTool.Skill("/skills/sample", parser.getFrontMatter(), parser.getContent());
+
+			assertThat(skill.toXml())
+				.contains("<description>Mandatory entry point: read first before using the tool.</description>")
+				.doesNotContain("<Mandatory entry point>");
 		}
 
 	}
