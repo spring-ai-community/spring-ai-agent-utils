@@ -227,10 +227,122 @@ class AutoMemoryToolsTest {
 		}
 
 		@Test
+		@DisplayName("Preserves CRLF line endings")
+		void preservesCrLfLineEndings() throws IOException {
+			Files.writeString(tempDir.resolve("f.md"), "A\r\nB\r\nC\r\n");
+			tools.memoryInsert("f.md", 1, "X");
+			assertThat(Files.readString(tempDir.resolve("f.md"))).isEqualTo("A\r\nX\r\nB\r\nC\r\n");
+		}
+
+		@Test
+		@DisplayName("Preserves CRLF line endings without trailing newline")
+		void preservesCrLfWithoutTrailingNewline() throws IOException {
+			Files.writeString(tempDir.resolve("f.md"), "A\r\nB");
+			tools.memoryInsert("f.md", 1, "X");
+			assertThat(Files.readString(tempDir.resolve("f.md"))).isEqualTo("A\r\nX\r\nB");
+		}
+
+		@Test
+		@DisplayName("Preserves LF line endings without trailing newline")
+		void preservesLfWithoutTrailingNewline() throws IOException {
+			Files.writeString(tempDir.resolve("f.md"), "A\nB");
+			tools.memoryInsert("f.md", 1, "X");
+			assertThat(Files.readString(tempDir.resolve("f.md"))).isEqualTo("A\nX\nB");
+		}
+
+		@Test
+		@DisplayName("Inserts at start and end with CRLF line endings")
+		void insertsAtStartAndEndWithCrLf() throws IOException {
+			Files.writeString(tempDir.resolve("f.md"), "A\r\nB\r\n");
+			tools.memoryInsert("f.md", 0, "Z");
+			tools.memoryInsert("f.md", 3, "Y");
+			assertThat(Files.readString(tempDir.resolve("f.md"))).isEqualTo("Z\r\nA\r\nB\r\nY\r\n");
+		}
+
+		@Test
+		@DisplayName("Inserts multiple lines using the file line endings")
+		void insertsMultipleLines() throws IOException {
+			Files.writeString(tempDir.resolve("f.md"), "A\r\nB\r\n");
+			tools.memoryInsert("f.md", 1, "X\r\nY");
+			assertThat(Files.readString(tempDir.resolve("f.md"))).isEqualTo("A\r\nX\r\nY\r\nB\r\n");
+		}
+
+		@Test
+		@DisplayName("Preserves mixed line endings without rewriting existing ones")
+		void preservesMixedLineEndings() throws IOException {
+			Files.writeString(tempDir.resolve("f.md"), "A\r\nB\nC\r\n");
+			tools.memoryInsert("f.md", 2, "X");
+			assertThat(Files.readString(tempDir.resolve("f.md"))).isEqualTo("A\r\nB\nX\nC\r\n");
+		}
+
+		@Test
+		@DisplayName("Multi-line insert keeps its own separators, boundaries use the file style")
+		void multiLineInsertKeepsItsOwnSeparators() throws IOException {
+			Files.writeString(tempDir.resolve("f.md"), "A\r\nB\r\n");
+			// The inserted text carries LF internally; only the boundaries with the
+			// surrounding CRLF content use CRLF, and the LF inside the text is untouched.
+			tools.memoryInsert("f.md", 1, "X\nY");
+			assertThat(Files.readString(tempDir.resolve("f.md"))).isEqualTo("A\r\nX\nY\r\nB\r\n");
+		}
+
+		@Test
+		@DisplayName("Insert ending with a line separator keeps the boundary separator on LF")
+		void insertEndingWithSeparatorLf() throws IOException {
+			Files.writeString(tempDir.resolve("f.md"), "A\nB");
+			tools.memoryInsert("f.md", 1, "X\n");
+			assertThat(Files.readString(tempDir.resolve("f.md"))).isEqualTo("A\nX\n\nB");
+		}
+
+		@Test
+		@DisplayName("Insert ending with a line separator keeps the boundary separator on CRLF")
+		void insertEndingWithSeparatorCrLf() throws IOException {
+			Files.writeString(tempDir.resolve("f.md"), "A\r\nB\r\n");
+			tools.memoryInsert("f.md", 1, "X\r\n");
+			assertThat(Files.readString(tempDir.resolve("f.md"))).isEqualTo("A\r\nX\r\n\r\nB\r\n");
+		}
+
+		@Test
+		@DisplayName("Insert ending with a line separator at the end keeps the trailing separator")
+		void insertEndingWithSeparatorAtEnd() throws IOException {
+			Files.writeString(tempDir.resolve("f.md"), "A\nB\n");
+			tools.memoryInsert("f.md", 2, "C\n");
+			assertThat(Files.readString(tempDir.resolve("f.md"))).isEqualTo("A\nB\nC\n\n");
+		}
+
+		@Test
+		@DisplayName("Inserts into an empty file without adding a line ending")
+		void insertsIntoEmptyFile() throws IOException {
+			Files.writeString(tempDir.resolve("f.md"), "");
+			tools.memoryInsert("f.md", 0, "X");
+			assertThat(Files.readString(tempDir.resolve("f.md"))).isEqualTo("X");
+		}
+
+		@Test
+		@DisplayName("Out-of-bounds insert with trailing newline uses the real line count")
+		void outOfBoundsWithTrailingNewline() throws IOException {
+			// Two real lines; the trailing newline must not count as a third line.
+			Files.writeString(tempDir.resolve("f.md"), "A\nB\n");
+			String result = tools.memoryInsert("f.md", 3, "X");
+			assertThat(result).startsWith("Error:");
+			assertThat(Files.readString(tempDir.resolve("f.md"))).isEqualTo("A\nB\n");
+		}
+
+		@Test
+		@DisplayName("Out-of-bounds insert on empty file leaves it unchanged")
+		void outOfBoundsOnEmptyFile() throws IOException {
+			Files.writeString(tempDir.resolve("f.md"), "");
+			String result = tools.memoryInsert("f.md", 1, "X");
+			assertThat(result).startsWith("Error:");
+			assertThat(Files.readString(tempDir.resolve("f.md"))).isEmpty();
+		}
+
+		@Test
 		@DisplayName("Returns error when insert_line exceeds file length")
 		void errorOnOutOfBounds() throws IOException {
 			Files.writeString(tempDir.resolve("f.md"), "A");
-			assertThat(tools.memoryInsert("f.md", 99, "X")).startsWith("Error:");
+			String result = tools.memoryInsert("f.md", 99, "X");
+			assertThat(result).startsWith("Error:");
+			assertThat(Files.readString(tempDir.resolve("f.md"))).isEqualTo("A");
 		}
 
 	}
