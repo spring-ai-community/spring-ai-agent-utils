@@ -20,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
@@ -260,20 +261,75 @@ public class AutoMemoryTools {
 				return "Error: insert_line must be a non-negative integer";
 			}
 
-			List<String> lines = Files.readAllLines(target, StandardCharsets.UTF_8);
+			String originalContent = Files.readString(target, StandardCharsets.UTF_8);
 
-			if (insertLine > lines.size()) {
-				return String.format("Error: insert_line %d exceeds file length of %d lines", insertLine, lines.size());
+			// Locate every line boundary (LF, CRLF or CR) in the original text. Insertion
+			// is done at a single character offset, so existing line endings are never
+			// rewritten and mixed line endings stay mixed.
+			List<int[]> breaks = new ArrayList<>(); // each entry is [start, end) of a separator
+			for (int i = 0; i < originalContent.length(); i++) {
+				char c = originalContent.charAt(i);
+				if (c == '\r') {
+					int end = (i + 1 < originalContent.length() && originalContent.charAt(i + 1) == '\n')
+							? i + 2 : i + 1;
+					breaks.add(new int[] { i, end });
+					i = end - 1;
+				}
+				else if (c == '\n') {
+					breaks.add(new int[] { i, i + 1 });
+				}
 			}
 
-			// Detect whether the original file ends with a newline so we can restore it.
-			String originalContent = Files.readString(target, StandardCharsets.UTF_8);
-			boolean trailingNewline = originalContent.endsWith("\n");
+			boolean endsWithBreak = !breaks.isEmpty()
+					&& breaks.get(breaks.size() - 1)[1] == originalContent.length();
+			int lineCount = originalContent.isEmpty() ? 0 : breaks.size() + (endsWithBreak ? 0 : 1);
 
-			lines.add(insertLine, insertText != null ? insertText : "");
+			if (insertLine > lineCount) {
+				return String.format("Error: insert_line %d exceeds file length of %d lines", insertLine, lineCount);
+			}
 
-			String updated = String.join("\n", lines) + (trailingNewline ? "\n" : "");
-			Files.writeString(target, updated, StandardCharsets.UTF_8);
+			// Character offset after the insertLine-th line (0 = before the first line).
+			int insertPos = (insertLine == 0) ? 0
+					: (insertLine <= breaks.size()) ? breaks.get(insertLine - 1)[1] : originalContent.length();
+
+			// Reuse the separator adjacent to the insertion point; fall back to the first
+			// separator in the file, then to "\n" for a single-line file.
+			String separator = null;
+			for (int i = breaks.size() - 1; i >= 0; i--) {
+				if (breaks.get(i)[1] <= insertPos) {
+					separator = originalContent.substring(breaks.get(i)[0], breaks.get(i)[1]);
+					break;
+				}
+			}
+			if (separator == null && !breaks.isEmpty()) {
+				separator = originalContent.substring(breaks.get(0)[0], breaks.get(0)[1]);
+			}
+			if (separator == null) {
+				separator = "\n";
+			}
+
+			String before = originalContent.substring(0, insertPos);
+			String after = originalContent.substring(insertPos);
+			// The inserted text is copied verbatim: any line separators inside a
+			// multi-line insert are left as-is; only the boundaries between the insert
+			// and the surrounding original content use the file's separator style.
+			String text = insertText != null ? insertText : "";
+
+			StringBuilder updated = new StringBuilder(before);
+			if (!before.isEmpty() && !endsWithBreak(before)) {
+				updated.append(separator);
+			}
+			updated.append(text);
+			// The original implementation joined with an unconditional separator between
+			// lines, so an insert that itself ends with a line separator still gets the
+			// boundary one (e.g. "X\n" on an LF file yields "X\n\n" before the next line).
+			// A file that originally ended with a separator also keeps that trailing one.
+			if (!after.isEmpty() || endsWithBreak) {
+				updated.append(separator);
+			}
+			updated.append(after);
+
+			Files.writeString(target, updated.toString(), StandardCharsets.UTF_8);
 
 			return "Successfully inserted text at line " + insertLine + " in: " + path;
 		}
@@ -481,6 +537,10 @@ public class AutoMemoryTools {
 		}
 
 		return sb.toString();
+	}
+
+	private static boolean endsWithBreak(String text) {
+		return !text.isEmpty() && (text.charAt(text.length() - 1) == '\n' || text.charAt(text.length() - 1) == '\r');
 	}
 
 	private int countOccurrences(String text, String substring) {
