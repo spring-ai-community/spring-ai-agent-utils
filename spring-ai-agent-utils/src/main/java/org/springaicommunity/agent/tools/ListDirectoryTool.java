@@ -16,13 +16,9 @@
 package org.springaicommunity.agent.tools;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.stream.Stream;
+import java.nio.file.*;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.*;
 
 import org.springaicommunity.agent.common.workspace.Workspace;
 import org.springframework.ai.tool.annotation.Tool;
@@ -97,15 +93,50 @@ public class ListDirectoryTool {
 		}
 
 		List<Entry> entries = new ArrayList<>();
-		try (Stream<Path> stream = Files.walk(targetDir, maxDepth)) {
-			stream.filter(p -> !p.equals(targetDir))
-				.filter(p -> !isIgnored(p))
-				.limit(maxResults)
-				.forEach(p -> entries.add(new Entry(p, Files.isDirectory(p))));
-		}
-		catch (IOException e) {
-			return "Error listing directory: " + e.getMessage();
-		}
+
+        try {
+            Files.walkFileTree(targetDir, EnumSet.noneOf(FileVisitOption.class), maxDepth, new SimpleFileVisitor<Path>() {
+
+                @Override
+                public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+                    if (dir.equals(targetDir)) {
+                        return FileVisitResult.CONTINUE;
+                    }
+                    if (isIgnored(dir)) {
+                        return FileVisitResult.SKIP_SUBTREE;
+                    }
+                    return addEntry(dir, entries, maxResults);
+                }
+
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                    // Skip ignored files.
+                    if (isIgnored(file)) {
+                        return FileVisitResult.CONTINUE;
+                    }
+                    return addEntry(file, entries, maxResults);
+                }
+
+                @Override
+                public FileVisitResult visitFileFailed(Path file, IOException e) throws IOException {
+                    if (file.equals(targetDir)) {
+                        throw e; // report it through the catch below
+                    }
+                    if (isIgnored(file)) {
+                        return FileVisitResult.CONTINUE;
+                    }
+                    return addEntry(file, entries, maxResults); // list it, but don't open it
+                }
+
+                @Override
+                public FileVisitResult postVisitDirectory(Path dir, IOException e) {
+                    return FileVisitResult.CONTINUE;
+                }
+
+            });
+        }catch (IOException e){
+            return "Error listing directories " + e.getMessage();
+        }
 
 		if (entries.isEmpty()) {
 			return "Directory is empty: " + targetDir.toAbsolutePath();
@@ -127,6 +158,11 @@ public class ListDirectoryTool {
 		}
 		return sb.toString().stripTrailing();
 	}
+
+    private FileVisitResult addEntry(Path path, List<Entry> entries, int maxResults) {
+        entries.add(new Entry(path, Files.isDirectory(path)));
+        return entries.size()>= maxResults ?  FileVisitResult.TERMINATE : FileVisitResult.CONTINUE;
+    }
 
 	private boolean isIgnored(Path path) {
 		for (Path part : path) {

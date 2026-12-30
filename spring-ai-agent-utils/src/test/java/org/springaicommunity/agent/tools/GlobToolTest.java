@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Tests for {@link GlobTool}.
@@ -355,6 +356,54 @@ class GlobToolTest {
 			// Then
 			assertThat(result).contains(file.toString());
 		}
+
+
+        // custom tests
+        @Test
+        void shouldSkipUnreadableDirectory() throws IOException {
+            Path readable = Files.writeString(tempDir.resolve("App.java"), "code");
+            Path locked = Files.createDirectory(tempDir.resolve("locked"));
+
+            // Windows permissions are a list of allow/deny rules
+            var view = Files.getFileAttributeView(locked, java.nio.file.attribute.AclFileAttributeView.class);
+            assumeTrue(view != null); // only Windows-style file systems
+            var original = view.getAcl();
+
+            // Add a rule: the current user may not list this folder
+            var me = tempDir.getFileSystem()
+                    .getUserPrincipalLookupService()
+                    .lookupPrincipalByName(System.getProperty("user.name"));
+            var deny = java.nio.file.attribute.AclEntry.newBuilder()
+                    .setType(java.nio.file.attribute.AclEntryType.DENY)
+                    .setPrincipal(me)
+                    .setPermissions(java.nio.file.attribute.AclEntryPermission.LIST_DIRECTORY)
+                    .build();
+            var rules = new java.util.ArrayList<>(original);
+            rules.add(0, deny);
+
+            try {
+                view.setAcl(rules);
+                String result = globTool.glob("*.java", tempDir.toString());
+                assertThat(result).contains(readable.toString());
+            }
+            finally {
+                view.setAcl(original); // unlock so the temp folder can be deleted
+            }
+        }
+
+        @Test
+        @DisplayName("Should survive a symlink loop")
+        void shouldSurviveSymlinkLoop() throws IOException {
+            assumeTrue(tempDir.getFileSystem().supportedFileAttributeViews().contains("posix"));
+
+            Path readable = Files.writeString(tempDir.resolve("App.java"), "code");
+            Path sub = Files.createDirectory(tempDir.resolve("sub"));
+            Files.createSymbolicLink(sub.resolve("loop"), tempDir);
+
+            String result = globTool.glob("*.java", tempDir.toString());
+
+            assertThat(result).contains(readable.toString());
+        }
 
 	}
 

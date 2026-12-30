@@ -33,6 +33,7 @@ import org.springframework.ai.support.ToolCallbacks;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Tests for {@link GrepTool}.
@@ -713,6 +714,43 @@ class GrepToolTest {
 			assertThat(result).contains(":3"); // 3 matches in file1
 			assertThat(result).contains(":1"); // 1 match in file2
 		}
+
+        //custom test
+        @Test
+        @DisplayName("Should skip unreadable directories")
+        void shouldSkipUnreadableDirectory() throws IOException {
+            // A file that grep should find, and a folder to lock
+            Path readable = Files.writeString(tempDir.resolve("App.java"), "match");
+            Path locked = Files.createDirectory(tempDir.resolve("locked"));
+
+            var view = Files.getFileAttributeView(locked, java.nio.file.attribute.AclFileAttributeView.class);
+            assumeTrue(view != null); // Windows only
+            var original = view.getAcl();
+
+            // Deny yourself permission to list the folder
+            var me = tempDir.getFileSystem()
+                    .getUserPrincipalLookupService()
+                    .lookupPrincipalByName(System.getProperty("user.name"));
+            var deny = java.nio.file.attribute.AclEntry.newBuilder()
+                    .setType(java.nio.file.attribute.AclEntryType.DENY)
+                    .setPrincipal(me)
+                    .setPermissions(java.nio.file.attribute.AclEntryPermission.LIST_DIRECTORY)
+                    .build();
+            var rules = new java.util.ArrayList<>(original);
+            rules.add(0, deny);
+
+            try {
+                view.setAcl(rules);
+
+                String result = grepTool.grep("match", tempDir.toString(), null, null, null, null, null, null, null,
+                        null, null, null, null);
+
+                assertThat(result).contains(readable.toString());
+            }
+            finally {
+                view.setAcl(original); // unlock for cleanup
+            }
+        }
 
 	}
 

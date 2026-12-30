@@ -16,17 +16,9 @@
 package org.springaicommunity.agent.tools;
 
 import java.io.IOException;
-import java.nio.file.FileSystems;
-import java.nio.file.FileVisitOption;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.PathMatcher;
-import java.nio.file.Paths;
+import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.stream.Stream;
+import java.util.*;
 
 import org.springaicommunity.agent.common.workspace.Workspace;
 import org.springframework.ai.tool.annotation.Tool;
@@ -130,28 +122,100 @@ public class GlobTool {
 			// Find matching files
 			List<FileInfo> matchingFiles = new ArrayList<>();
 
-			// Under confinement, do not follow symbolic links during traversal — a link
-			// inside the workspace must not expose content outside the allowed
-			// directories.
-			try (Stream<Path> paths = this.allowedDirectories.isRestricted() ? Files.walk(searchPath, this.maxDepth)
-					: Files.walk(searchPath, this.maxDepth, FileVisitOption.FOLLOW_LINKS)) {
-				paths.filter(Files::isRegularFile)
-					.filter(p -> !this.isIgnoredPath(p))
-					.filter(p -> this.matchesPattern(p, searchPath, matcher))
-					.limit(this.maxResults)
-					.forEach(file -> {
-						try {
-							BasicFileAttributes attrs = Files.readAttributes(file, BasicFileAttributes.class);
-							matchingFiles.add(new FileInfo(file, attrs.lastModifiedTime().toMillis()));
-						}
-						catch (IOException e) {
-							// Skip files that can't be read
-							matchingFiles.add(new FileInfo(file, 0));
-						}
-					});
-			}
+            // Decide whether symbolic links should be followed.
+            Set<FileVisitOption> options =
+                    this.allowedDirectories.isRestricted()
+                            ? Collections.emptySet()
+                            : EnumSet.of(FileVisitOption.FOLLOW_LINKS);
 
-			if (matchingFiles.isEmpty()) {
+            // Traverse the directory tree with individual error handling.
+            Files.walkFileTree(
+                    searchPath,
+                    options,
+                    this.maxDepth,
+                    new SimpleFileVisitor<Path>() {
+
+                        @Override
+                        public FileVisitResult preVisitDirectory(
+                                Path dir,
+                                BasicFileAttributes attrs) {
+
+                            // Skip ignored directories and their contents.
+                            if (!dir.equals(searchPath) && isIgnoredPath(dir)) {
+                                return FileVisitResult.SKIP_SUBTREE;
+                            }
+
+                            return FileVisitResult.CONTINUE;
+                        }
+
+                        @Override
+                        public FileVisitResult visitFile(
+                                Path file,
+                                BasicFileAttributes attrs) {
+
+                            try {
+                                // Only consider regular files.
+                                if (!Files.isRegularFile(file)) {
+                                    return FileVisitResult.CONTINUE;
+                                }
+
+                                // Skip ignored files.
+                                if (isIgnoredPath(file)) {
+                                    return FileVisitResult.CONTINUE;
+                                }
+
+                                // Check the glob pattern.
+                                if (!matchesPattern(file, searchPath, matcher)) {
+                                    return FileVisitResult.CONTINUE;
+                                }
+
+                                // Store the file and its modification timestamp.
+                                matchingFiles.add(
+                                        new FileInfo(
+                                                file,
+                                                attrs.lastModifiedTime().toMillis()
+                                        )
+                                );
+
+                                // Stop after reaching the maximum result count.
+                                if (matchingFiles.size() >= maxResults) {
+                                    return FileVisitResult.TERMINATE;
+                                }
+
+                            } catch (Exception e) {
+                                // Skip this file and continue searching.
+                                return FileVisitResult.CONTINUE;
+                            }
+
+                            return FileVisitResult.CONTINUE;
+                        }
+
+                        @Override
+                        public FileVisitResult visitFileFailed(
+                                Path file,
+                                IOException exc) throws IOException{
+
+                            // Handles AccessDeniedException,
+                            // FileSystemLoopException and other I/O failures.
+                            if (file.equals(searchPath)) {
+                                throw exc;
+                            }
+                            return FileVisitResult.CONTINUE;
+                        }
+
+                        @Override
+                        public FileVisitResult postVisitDirectory(
+                                Path dir,
+                                IOException exc) {
+
+                            // Continue even if an error occurred after
+                            // processing a directory.
+                            return FileVisitResult.CONTINUE;
+                        }
+                    }
+            );
+
+            if (matchingFiles.isEmpty()) {
 				return "No files found matching pattern: " + pattern;
 			}
 
