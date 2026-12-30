@@ -279,13 +279,17 @@ public final class CrossSessionRecallTools {
 		if (text.length() <= this.maxTextLength) {
 			return text;
 		}
-		int match = keywords.stream()
-			.mapToInt(keyword -> EventQuery.indexOfIgnoreCase(text, keyword))
-			.filter(index -> index >= 0)
-			.min()
-			.orElse(0);
-		// A quarter of the excerpt before the keyword, the rest from it on
-		int start = Math.max(0, Math.min(match - this.maxTextLength / 4, text.length() - this.maxTextLength));
+		int match = -1;
+		int matchLength = 0;
+		for (String keyword : keywords) {
+			int index = EventQuery.indexOfIgnoreCase(text, keyword);
+			if (index >= 0 && (match < 0 || index < match || (index == match && keyword.length() > matchLength))) {
+				match = index;
+				matchLength = keyword.length();
+			}
+		}
+		int prefix = Math.min(this.maxTextLength / 4, Math.max(0, this.maxTextLength - matchLength));
+		int start = Math.max(0, Math.min(match - prefix, text.length() - this.maxTextLength));
 		int end = start + this.maxTextLength;
 		// Never cut between the two halves of one character
 		if (start > 0 && Character.isLowSurrogate(text.charAt(start))) {

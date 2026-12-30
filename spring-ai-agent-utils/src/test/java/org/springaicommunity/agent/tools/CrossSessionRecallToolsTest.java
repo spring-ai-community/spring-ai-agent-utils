@@ -251,6 +251,34 @@ class CrossSessionRecallToolsTest {
 	}
 
 	@Test
+	@DisplayName("Keeps the first matching keyword whole when it fits the excerpt")
+	void excerptLeavesRoomForTheFirstMatch() {
+		Session session = session("alice");
+		append(session, 1, new UserMessage("Please review INVOICE before payment"));
+
+		String json = CrossSessionRecallTools.builder(this.sessionService, "alice")
+			.maxTextLength(8)
+			.build()
+			.crossSessionSearch("pay, invoice", null, null, null);
+
+		assertThat(results(json).get(0).get("text")).isEqualTo("... INVOICE...");
+	}
+
+	@Test
+	@DisplayName("Leaves room for the longer of two keywords at the same position")
+	void excerptFitsOverlappingKeywords() {
+		Session session = session("alice");
+		append(session, 1, new UserMessage("Review the payments before closing"));
+
+		String json = CrossSessionRecallTools.builder(this.sessionService, "alice")
+			.maxTextLength(8)
+			.build()
+			.crossSessionSearch("pay, payments", "all", null, null);
+
+		assertThat(results(json).get(0).get("text")).isEqualTo("...payments...");
+	}
+
+	@Test
 	@DisplayName("Answers invalid input with an error text the model can act on")
 	void invalidInputIsReportedNotThrown() {
 		session("alice");
