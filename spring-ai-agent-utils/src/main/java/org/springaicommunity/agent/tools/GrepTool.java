@@ -18,21 +18,12 @@ package org.springaicommunity.agent.tools;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileSystems;
-import java.nio.file.FileVisitOption;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.PathMatcher;
-import java.nio.file.Paths;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.nio.file.*;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 
 import org.springaicommunity.agent.common.workspace.Workspace;
 import org.springframework.ai.tool.annotation.Tool;
@@ -416,14 +407,34 @@ public class GrepTool {
 			// Under confinement, do not follow symbolic links during traversal — a link
 			// inside the workspace must not expose content outside the allowed
 			// directories.
-			try (Stream<Path> paths = this.allowedDirectories.isRestricted() ? Files.walk(searchPath, this.maxDepth)
-					: Files.walk(searchPath, this.maxDepth, FileVisitOption.FOLLOW_LINKS)) {
-				paths.filter(Files::isRegularFile)
-					.filter(p -> this.matchesGlob(p, matchers))
-					.filter(p -> !this.isIgnoredPath(p))
-					.anyMatch(file -> !processor.process(file)); // Stop when processor
-																	// returns false
-			}
+            Set<FileVisitOption> options = this.allowedDirectories.isRestricted()
+                    ? Collections.emptySet()
+                    : EnumSet.of(FileVisitOption.FOLLOW_LINKS);
+
+            Files.walkFileTree(searchPath, options, this.maxDepth, new SimpleFileVisitor<Path>() {
+
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                    if (Files.isRegularFile(file) && matchesGlob(file, matchers) && !isIgnoredPath(file)
+                            && !processor.process(file)) {
+                        return FileVisitResult.TERMINATE; // enough results
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFileFailed(Path file, IOException e) throws IOException {
+                    if (file.equals(searchPath)) {
+                        throw e; // still report an unreadable search folder
+                    }
+                    return FileVisitResult.CONTINUE; // skip the bad folder or loop
+                }
+
+                @Override
+                public FileVisitResult postVisitDirectory(Path dir, IOException e) {
+                    return FileVisitResult.CONTINUE;
+                }
+            });
 		}
 	}
 
